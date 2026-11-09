@@ -295,6 +295,33 @@
                     </div>
                 </div>
             </div>
+
+            <div id="editBatchDateSection" class="p-3 mb-3 rounded border border-warning bg-dark bg-opacity-50 hidden">
+                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+                    <span class="text-warning fw-bold small"><i class="bi bi-calendar-range me-1"></i> แก้ไขช่วงวันที่เอกสาร / วันที่จ่าย (ทั้งสัปดาห์)</span>
+                    <small class="text-secondary" style="font-size: 0.75rem;">*หากต้องการให้วันที่ใน PDF เปลี่ยนด้วย หลังบันทึกให้กด "สร้างเอกสารรวมใหม่" ที่หน้าหลัก</small>
+                </div>
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-3 col-6">
+                        <label class="form-label text-secondary small mb-1">ตั้งแต่วันที่</label>
+                        <input type="date" id="editBatchStartDate" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-3 col-6">
+                        <label class="form-label text-secondary small mb-1">ถึงวันที่</label>
+                        <input type="date" id="editBatchEndDate" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-3 col-6">
+                        <label class="form-label text-secondary small mb-1">วันที่จ่าย (ทุกคัน)</label>
+                        <input type="date" id="editBatchPayDate" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-3 col-6">
+                        <button class="btn btn-warning btn-sm w-100 fw-bold text-dark" onclick="saveBatchDates()">
+                            <i class="bi bi-save me-1"></i> บันทึกวันที่
+                        </button>
+                    </div>
+                </div>
+            </div>
+
             <div class="table-responsive mb-4 rounded border border-secondary" style="max-height: 350px; overflow-y: auto;">
                 <table class="table table-borderless table-hover table-sm text-center align-middle mb-0">
                     <thead class="bg-dark text-secondary sticky-top">
