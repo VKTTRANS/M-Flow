@@ -72,11 +72,15 @@ function formatThaiDate(dateStr) {
 
 function reverseFormatDate(thaiDate) {
     if (!thaiDate) return "";
+    if (thaiDate.includes('-') && thaiDate.split('-')[0].length === 4) {
+        return thaiDate.split('T')[0];
+    }
     let parts = thaiDate.split('/');
     if (parts.length === 3) {
-        return `20${parts[2]}-${parts[1]}-${parts[0]}`;
+        let yr = parts[2].length === 2 ? `20${parts[2]}` : parts[2];
+        return `${yr}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
     }
-    return thaiDate;
+    return "";
 }
 
 function displaySafeDate(d) {
@@ -172,6 +176,8 @@ async function loadDashboardData() {
                 year: row.year.toString(),
                 month: row.month,
                 week: row.week,
+                startDate: row.start_date,
+                endDate: row.end_date,
                 dateRange: dRange,
                 plate: row.plate,
                 amount: row.amount.toString(),
@@ -225,6 +231,8 @@ async function loadOlderDataBackground(year) {
                     year: row.year.toString(),
                     month: row.month,
                     week: row.week,
+                    startDate: row.start_date,
+                    endDate: row.end_date,
                     dateRange: dRange,
                     plate: row.plate,
                     amount: row.amount.toString(),
@@ -565,7 +573,6 @@ function processExportChecked() {
 
 function openEditBatch(month, week) {
     isEditBatchMode = true;
-    const selectedYear = document.getElementById('filterYear').value;
     document.getElementById('dashboardView').classList.add('hidden');
     document.getElementById('importView').classList.remove('hidden');
     document.getElementById('importTitle').innerHTML = `<i class="bi bi-pencil-square"></i> จัดการข้อมูลย้อนหลัง (${month} - ${week})`;
@@ -581,12 +588,91 @@ function openEditBatch(month, week) {
         plate: r.plate,
         amount: r.amount,
         date: displaySafeDate(r.paymentDate),
+        startDate: r.startDate,
+        endDate: r.endDate,
         year: r.year,
         month: r.month,
         week: r.week,
         uploaded: true
     }));
+
+    const editBatchDateSection = document.getElementById('editBatchDateSection');
+    if (editBatchDateSection) {
+        if (sessionRecords.length > 0) {
+            editBatchDateSection.classList.remove('hidden');
+            const first = sessionRecords[0];
+            document.getElementById('editBatchStartDate').value = first.startDate ? first.startDate.split('T')[0] : '';
+            document.getElementById('editBatchEndDate').value = first.endDate ? first.endDate.split('T')[0] : '';
+            document.getElementById('editBatchPayDate').value = reverseFormatDate(first.date);
+        } else {
+            editBatchDateSection.classList.add('hidden');
+        }
+    }
+
     renderSummaryTable();
+}
+
+async function saveBatchDates() {
+    if (sessionRecords.length === 0) return;
+
+    const newStart = document.getElementById('editBatchStartDate').value;
+    const newEnd = document.getElementById('editBatchEndDate').value;
+    const newPayRaw = document.getElementById('editBatchPayDate').value;
+
+    if (!newStart || !newEnd) {
+        return Swal.fire('คำเตือน', 'กรุณาระบุวันเริ่มต้นและวันสิ้นสุดเอกสารให้ครบถ้วน', 'warning');
+    }
+
+    const first = sessionRecords[0];
+    const year = parseInt(first.year);
+    const month = first.month;
+    const week = first.week;
+    const formattedPayDate = newPayRaw ? formatThaiDate(newPayRaw) : first.date;
+
+    Swal.fire({
+        title: 'กำลังบันทึกวันที่...',
+        allowOutsideClick: false,
+        didOpen: () => { Swal.showLoading(); }
+    });
+
+    try {
+        let payload = {
+            start_date: newStart,
+            end_date: newEnd
+        };
+        if (newPayRaw) {
+            payload.paymentdate = formattedPayDate;
+        }
+
+        await fetchSupabaseClient(
+            `mflow_data?year=eq.${year}&month=eq.${encodeURIComponent(month)}&week=eq.${encodeURIComponent(week)}`,
+            'PATCH',
+            payload
+        );
+
+        const newDRange = formatDateToDDMMYY(newStart) + " - " + formatDateToDDMMYY(newEnd);
+
+        sessionRecords.forEach(r => {
+            r.startDate = newStart;
+            r.endDate = newEnd;
+            if (newPayRaw) r.date = formattedPayDate;
+        });
+
+        appData.forEach(r => {
+            if (r.year == year && r.month === month && r.week === week) {
+                r.startDate = newStart;
+                r.endDate = newEnd;
+                r.dateRange = newDRange;
+                if (newPayRaw) r.paymentDate = formattedPayDate;
+            }
+        });
+
+        renderSummaryTable();
+
+        Swal.fire('สำเร็จ!', `อัปเดตช่วงวันที่เป็น (${newDRange}) เรียบร้อยแล้ว`, 'success');
+    } catch (err) {
+        Swal.fire('ขัดข้อง', err.message || 'ไม่สามารถบันทึกวันที่ได้', 'error');
+    }
 }
 
 async function lookupDateRange() {
@@ -621,11 +707,11 @@ async function lookupDateRange() {
     try {
         let data = await fetchSupabaseClient(`mflow_data?year=eq.${parseInt(y)}&month=eq.${encodeURIComponent(m)}&week=eq.${encodeURIComponent(w)}&limit=1`);
         if (data && data.length > 0) {
-            status.innerText = "พบข้อมูลเดิม";
+            status.innerText = "พบข้อมูลเดิม (แก้ไขวันที่ได้)";
             status.className = "status-badge bg-success text-dark";
             sInp.value = data[0].start_date;
             eInp.value = data[0].end_date;
-            sInp.readOnly = eInp.readOnly = true;
+            sInp.readOnly = eInp.readOnly = false;
         } else {
             status.innerText = "รอบใหม่ (ระบุวันที่)";
             status.className = "status-badge bg-warning text-dark";
@@ -639,6 +725,9 @@ async function lookupDateRange() {
 
 function openImportView() {
     isEditBatchMode = false;
+    const editBatchDateSection = document.getElementById('editBatchDateSection');
+    if (editBatchDateSection) editBatchDateSection.classList.add('hidden');
+
     document.getElementById('dashboardView').classList.add('hidden');
     document.getElementById('importView').classList.remove('hidden');
     document.getElementById('importTitle').innerHTML = `<i class="bi bi-cloud-arrow-up"></i> IMPORT SLIPS`;
@@ -756,6 +845,9 @@ function saveData() {
 }
 
 function showSessionSummary() {
+    const editBatchDateSection = document.getElementById('editBatchDateSection');
+    if (editBatchDateSection) editBatchDateSection.classList.add('hidden');
+
     document.getElementById('processingSection').classList.add('hidden');
     document.getElementById('importSummaryView').classList.remove('hidden');
     renderSummaryTable();
