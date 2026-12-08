@@ -296,6 +296,55 @@
                 </div>
             </div>
 
+            <div id="batchPeriodEditBox" class="p-3 mb-3 rounded border border-info bg-dark bg-opacity-50 hidden">
+                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+                    <span class="text-info fw-bold small"><i class="bi bi-calendar-event me-1"></i> แก้ไขรอบเบิก (ปี / เดือน / สัปดาห์) ทั้งสัปดาห์</span>
+                </div>
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-3 col-6">
+                        <label class="form-label text-secondary small mb-1">ปี</label>
+                        <select id="editBatchYear" class="form-select form-select-sm">
+                            <option value="2025">2025</option>
+                            <option value="2026">2026</option>
+                            <option value="2027">2027</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3 col-6">
+                        <label class="form-label text-secondary small mb-1">เดือน</label>
+                        <select id="editBatchMonth" class="form-select form-select-sm">
+                            <option value="01_Jan">มกราคม (01_Jan)</option>
+                            <option value="02_Feb">กุมภาพันธ์ (02_Feb)</option>
+                            <option value="03_Mar">มีนาคม (03_Mar)</option>
+                            <option value="04_Apr">เมษายน (04_Apr)</option>
+                            <option value="05_May">พฤษภาคม (05_May)</option>
+                            <option value="06_Jun">มิถุนายน (06_Jun)</option>
+                            <option value="07_Jul">กรกฎาคม (07_Jul)</option>
+                            <option value="08_Aug">สิงหาคม (08_Aug)</option>
+                            <option value="09_Sep">กันยายน (09_Sep)</option>
+                            <option value="10_Oct">ตุลาคม (10_Oct)</option>
+                            <option value="11_Nov">พฤศจิกายน (11_Nov)</option>
+                            <option value="12_Dec">ธันวาคม (12_Dec)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3 col-6">
+                        <label class="form-label text-secondary small mb-1">สัปดาห์</label>
+                        <select id="editBatchWeek" class="form-select form-select-sm">
+                            <option value="Week 1">สัปดาห์ที่ 1</option>
+                            <option value="Week 2">สัปดาห์ที่ 2</option>
+                            <option value="Week 3">สัปดาห์ที่ 3</option>
+                            <option value="Week 4">สัปดาห์ที่ 4</option>
+                            <option value="Week 5">สัปดาห์ที่ 5</option>
+                            <option value="Week 6">สัปดาห์ที่ 6</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3 col-6">
+                        <button class="btn btn-info btn-sm w-100 fw-bold text-dark" onclick="saveBatchPeriod()">
+                            <i class="bi bi-save me-1"></i> บันทึกรอบเบิก
+                        </button>
+                    </div>
+                </div>
+            </div>
+
             <div id="editBatchDateSection" class="p-3 mb-3 rounded border border-warning bg-dark bg-opacity-50 hidden">
                 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
                     <span class="text-warning fw-bold small"><i class="bi bi-calendar-range me-1"></i> แก้ไขช่วงวันที่เอกสาร / วันที่จ่าย (ทั้งสัปดาห์)</span>

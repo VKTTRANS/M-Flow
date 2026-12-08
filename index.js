@@ -14,6 +14,7 @@ let isEditBatchMode = false;
 let globalRecentMonths = [];
 let isOlderLoaded = false;
 let modalInstance = null;
+let currentEditBatch = { year: '', month: '', week: '' };
 
 async function fetchGAS(payload, retries = 3) {
     for (let i = 0; i <= retries; i++) {
@@ -596,20 +597,119 @@ function openEditBatch(month, week) {
         uploaded: true
     }));
 
+    const batchPeriodEditBox = document.getElementById('batchPeriodEditBox');
     const editBatchDateSection = document.getElementById('editBatchDateSection');
-    if (editBatchDateSection) {
-        if (sessionRecords.length > 0) {
+
+    if (sessionRecords.length > 0) {
+        const first = sessionRecords[0];
+        currentEditBatch = { year: first.year, month: first.month, week: first.week };
+
+        if (batchPeriodEditBox) {
+            batchPeriodEditBox.classList.remove('hidden');
+            document.getElementById('editBatchYear').value = first.year;
+            document.getElementById('editBatchMonth').value = first.month;
+            document.getElementById('editBatchWeek').value = first.week;
+        }
+
+        if (editBatchDateSection) {
             editBatchDateSection.classList.remove('hidden');
-            const first = sessionRecords[0];
             document.getElementById('editBatchStartDate').value = first.startDate ? first.startDate.split('T')[0] : '';
             document.getElementById('editBatchEndDate').value = first.endDate ? first.endDate.split('T')[0] : '';
             document.getElementById('editBatchPayDate').value = reverseFormatDate(first.date);
-        } else {
-            editBatchDateSection.classList.add('hidden');
         }
+    } else {
+        if (batchPeriodEditBox) batchPeriodEditBox.classList.add('hidden');
+        if (editBatchDateSection) editBatchDateSection.classList.add('hidden');
     }
 
     renderSummaryTable();
+}
+
+async function saveBatchPeriod() {
+    if (sessionRecords.length === 0) return;
+
+    const newYear = document.getElementById('editBatchYear').value;
+    const newMonth = document.getElementById('editBatchMonth').value;
+    const newWeek = document.getElementById('editBatchWeek').value;
+
+    const { year: oldYear, month: oldMonth, week: oldWeek } = currentEditBatch;
+
+    if (newYear === oldYear && newMonth === oldMonth && newWeek === oldWeek) {
+        return Swal.fire('ไม่มีการเปลี่ยนแปลง', 'คุณยังไม่ได้เปลี่ยนปี เดือน หรือสัปดาห์ครับ', 'info');
+    }
+
+    const confirm = await Swal.fire({
+        title: 'ยืนยันการเปลี่ยนรอบเบิก?',
+        html: `ต้องการย้ายข้อมูลทั้งหมดจาก<br><b>${oldYear} / ${oldMonth} - ${oldWeek}</b><br>ไปเป็น<br><b class="text-info">${newYear} / ${newMonth} - ${newWeek}</b> ใช่หรือไม่?`,
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonColor: '#3b82f6',
+        cancelButtonColor: '#64748b',
+        confirmButtonText: 'ยืนยันการย้าย',
+        cancelButtonText: 'ยกเลิก'
+    });
+
+    if (!confirm.isConfirmed) return;
+
+    Swal.fire({ title: 'กำลังอัปเดตรอบเบิก...', allowOutsideClick: false, didOpen: () => { Swal.showLoading(); } });
+
+    try {
+        await fetchSupabaseClient(
+            `mflow_data?year=eq.${parseInt(oldYear)}&month=eq.${encodeURIComponent(oldMonth)}&week=eq.${encodeURIComponent(oldWeek)}`,
+            'PATCH',
+            {
+                year: parseInt(newYear),
+                month: newMonth,
+                week: newWeek
+            }
+        );
+
+        try {
+            await fetchSupabaseClient(
+                `export_history?month=eq.${encodeURIComponent(oldMonth)}&week=eq.${encodeURIComponent(oldWeek)}`,
+                'PATCH',
+                {
+                    month: newMonth,
+                    week: newWeek
+                }
+            );
+        } catch (e) {
+            console.warn(e);
+        }
+
+        currentEditBatch = { year: newYear, month: newMonth, week: newWeek };
+
+        sessionRecords.forEach(r => {
+            r.year = newYear;
+            r.month = newMonth;
+            r.week = newWeek;
+        });
+
+        appData.forEach(r => {
+            if (r.year == oldYear && r.month === oldMonth && r.week === oldWeek) {
+                r.year = newYear;
+                r.month = newMonth;
+                r.week = newWeek;
+            }
+        });
+
+        const oldDocKey = `${oldMonth}|${oldWeek}`;
+        const newDocKey = `${newMonth}|${newWeek}`;
+        if (globalDocLinks[oldDocKey]) {
+            globalDocLinks[newDocKey] = globalDocLinks[oldDocKey];
+            delete globalDocLinks[oldDocKey];
+        }
+
+        document.getElementById('importTitle').innerHTML = `<i class="bi bi-pencil-square"></i> จัดการข้อมูลย้อนหลัง (${newMonth} - ${newWeek})`;
+
+        Swal.fire(
+            'สำเร็จ!',
+            'เปลี่ยนรอบเบิกเรียบร้อยแล้ว (หากต้องการให้หัวเอกสาร PDF เปลี่ยนด้วย ให้กลับหน้าหลักแล้วกด "สร้างเอกสารรวมใหม่" ครับ)',
+            'success'
+        );
+    } catch (error) {
+        Swal.fire('ขัดข้อง', error.message || 'ไม่สามารถเปลี่ยนรอบเบิกได้', 'error');
+    }
 }
 
 async function saveBatchDates() {
@@ -725,6 +825,8 @@ async function lookupDateRange() {
 
 function openImportView() {
     isEditBatchMode = false;
+    const batchPeriodEditBox = document.getElementById('batchPeriodEditBox');
+    if (batchPeriodEditBox) batchPeriodEditBox.classList.add('hidden');
     const editBatchDateSection = document.getElementById('editBatchDateSection');
     if (editBatchDateSection) editBatchDateSection.classList.add('hidden');
 
@@ -845,6 +947,8 @@ function saveData() {
 }
 
 function showSessionSummary() {
+    const batchPeriodEditBox = document.getElementById('batchPeriodEditBox');
+    if (batchPeriodEditBox) batchPeriodEditBox.classList.add('hidden');
     const editBatchDateSection = document.getElementById('editBatchDateSection');
     if (editBatchDateSection) editBatchDateSection.classList.add('hidden');
 
