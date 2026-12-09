@@ -34,9 +34,13 @@
                 </div>
                 <div class="modal-body">
                     <input type="hidden" id="editId">
+                    <div id="editSlipPreviewBox" class="text-center mb-3 hidden">
+                        <img id="editSlipPreview" src="" class="img-fluid rounded border border-secondary" style="max-height: 280px; object-fit: contain; cursor: pointer;" onclick="previewLargeSlip(this.src)">
+                        <div id="editAiNote" class="small mt-2"></div>
+                    </div>
                     <div class="mb-3">
                         <label class="form-label text-secondary small">ทะเบียนรถ</label>
-                        <input type="text" id="editPlate" class="form-control" list="plateList">
+                        <input type="text" id="editPlate" class="form-control" list="plateList" placeholder="พิมพ์เลข 4 ตัวท้าย">
                     </div>
                     <div class="mb-3">
                         <label class="form-label text-secondary small">จำนวนเงิน</label>
@@ -254,33 +258,14 @@
                     <input type="file" id="slipFiles" class="form-control form-control-sm" multiple accept="image/*">
                 </div>
                 <div class="col-12 mt-3">
-                    <button class="btn btn-primary w-100 py-2" onclick="startImport()">เริ่มพิมพ์ข้อมูลและเตรียมอัปโหลด</button>
+                    <button class="btn btn-primary w-100 py-2 fw-bold" onclick="startImport()"><i class="bi bi-stars me-1"></i> ให้ AI อ่านสลิปทั้งหมดอัตโนมัติ</button>
                 </div>
             </div>
         </div>
 
-        <div id="processingSection" class="card p-4 hidden mx-auto border-0" style="max-width: 1000px;">
-            <div class="row align-items-center">
-                <div class="col-md-7 text-center">
-                    <img id="slipImagePreview" class="slip-preview mb-2 shadow-sm" src="">
-                    <h6 id="counterBadge" class="badge bg-primary px-3 py-1 rounded-pill mt-2">ใบที่ 0 / 0</h6>
-                </div>
-                <div class="col-md-5 px-4 mt-4 mt-md-0">
-                    <div class="mb-4">
-                        <label class="form-label fw-bold text-info small mb-1">จำนวนเงิน</label>
-                        <input type="number" id="inputAmount" class="form-control form-control-lg text-success fw-bold">
-                    </div>
-                    <div class="mb-4">
-                        <label class="form-label fw-bold text-info small mb-1">ทะเบียนรถ</label>
-                        <input type="text" id="inputPlate" class="form-control form-control-lg" list="plateList" placeholder="พิมพ์เลข 4 ตัวท้าย">
-                    </div>
-                    <button id="saveBtn" class="btn btn-success w-100 py-3 mt-2 shadow-sm" onclick="saveData()">บันทึก & ถัดไป</button>
-                </div>
-            </div>
-        </div>
-
-        <div id="importSummaryView" class="card p-4 hidden mx-auto border-0" style="max-width: 800px;">
-            <h5 class="text-center text-gradient mb-4" id="summaryViewTitle"><i class="bi bi-search"></i> ตรวจสอบความถูกต้อง / แก้ไขข้อมูล</h5>
+        <div id="importSummaryView" class="card p-4 hidden mx-auto border-0" style="max-width: 950px;">
+            <h5 class="text-center text-gradient mb-3" id="summaryViewTitle"><i class="bi bi-search"></i> ตรวจสอบความถูกต้อง / แก้ไขข้อมูล</h5>
+            <div id="aiSummaryAlert" class="alert alert-warning py-2 px-3 small text-center mb-3 hidden"></div>
             <div class="row mb-3 text-center">
                 <div class="col-6">
                     <div class="summary-box shadow-sm p-3">
@@ -371,10 +356,11 @@
                 </div>
             </div>
 
-            <div class="table-responsive mb-4 rounded border border-secondary" style="max-height: 350px; overflow-y: auto;">
+            <div class="table-responsive mb-4 rounded border border-secondary" style="max-height: 450px; overflow-y: auto;">
                 <table class="table table-borderless table-hover table-sm text-center align-middle mb-0">
                     <thead class="bg-dark text-secondary sticky-top">
                         <tr class="border-bottom border-secondary">
+                            <th id="thSlipCol">สลิป</th>
                             <th>ทะเบียน</th>
                             <th>ยอดเงิน</th>
                             <th>วันที่</th>

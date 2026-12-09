@@ -3,11 +3,9 @@ const SUPABASE_URL = 'https://hzdmeoecwyttixxoddmy.supabase.co';
 const SUPABASE_KEY = 'sb_publishable__XrYzsaWdDCEcR1DE5E-Dg_EseGu04f';
 
 let appData = [];
+let globalPlatesList = [];
 let globalDocLinks = {};
 let currentUserRole = "";
-let slipQueue = [];
-let currentIndex = 0;
-let currentBase64 = "";
 let sessionRecords = [];
 let globalSetup = {};
 let isEditBatchMode = false;
@@ -36,7 +34,6 @@ async function fetchGAS(payload, retries = 3) {
                 throw new Error("ระบบ Google รวน (เปลี่ยนคำสั่งเป็น GET อัตโนมัติ)");
             }
             if (i < retries) {
-                console.warn(`[ระบบ] สะดุด... กำลังลองยิงซ้ำรอบที่ ${i + 1}`);
                 await new Promise(resolve => setTimeout(resolve, 2000));
                 continue;
             } else {
@@ -97,6 +94,76 @@ function formatDateToDDMMYY(dbDate) {
         return `${parts[2].substring(0, 2)}/${parts[1]}/${parts[0].substring(2)}`;
     }
     return dbDate;
+}
+
+function normalizePlate(str) {
+    return (str || "").replace(/[\s\-]/g, "").toLowerCase();
+}
+
+function matchPlateFromDB(rawPlate) {
+    if (!rawPlate || !rawPlate.trim()) {
+        return { status: 'missing', plate: '', raw: '' };
+    }
+    const cleanRaw = normalizePlate(rawPlate);
+
+    const exact = globalPlatesList.find(p => normalizePlate(p) === cleanRaw);
+    if (exact) {
+        return { status: 'exact', plate: exact, raw: rawPlate };
+    }
+
+    const digitsMatch = rawPlate.match(/\d{3,4}/g);
+    if (digitsMatch && digitsMatch.length > 0) {
+        const lastDigits = digitsMatch[digitsMatch.length - 1];
+        const matches = globalPlatesList.filter(p => p.includes(lastDigits));
+        if (matches.length === 1) {
+            return { status: 'exact', plate: matches[0], raw: rawPlate };
+        } else if (matches.length > 1) {
+            return { status: 'fuzzy', plate: matches[0], raw: `${rawPlate} (พบ ${matches.length} คันที่เลขท้ายตรงกัน)` };
+        }
+    }
+
+    return { status: 'not_found', plate: rawPlate.trim(), raw: rawPlate };
+}
+
+function readFileAsResizedBase64(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = e => {
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                const MAX_WIDTH = 400;
+                canvas.width = MAX_WIDTH;
+                canvas.height = img.height * (MAX_WIDTH / img.width);
+                canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                const pdfBase64 = canvas.toDataURL('image/jpeg', 0.6);
+
+                const aiCanvas = document.createElement('canvas');
+                const AI_WIDTH = Math.min(img.width, 800);
+                aiCanvas.width = AI_WIDTH;
+                aiCanvas.height = img.height * (AI_WIDTH / img.width);
+                aiCanvas.getContext('2d').drawImage(img, 0, 0, aiCanvas.width, aiCanvas.height);
+                const aiBase64 = aiCanvas.toDataURL('image/jpeg', 0.8);
+
+                resolve({ pdfBase64, aiBase64 });
+            };
+            img.onerror = reject;
+            img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+    });
+}
+
+function previewLargeSlip(src) {
+    Swal.fire({
+        imageUrl: src,
+        imageAlt: 'Slip Preview',
+        showConfirmButton: false,
+        showCloseButton: true,
+        width: 'auto',
+        background: '#0f172a'
+    });
 }
 
 function checkSession() {
@@ -189,6 +256,7 @@ async function loadDashboardData() {
 
         let pData = await fetchSupabaseClient('plate');
         let platesList = pData.map(p => p.plate).filter(String);
+        globalPlatesList = platesList;
 
         let hData = await fetchSupabaseClient('export_history');
         globalDocLinks = {};
@@ -519,6 +587,7 @@ function requestGenerateAllPDFs() {
 }
 
 async function generatePDFOldWay(ids, year, month, week, fwBalance, tDate, tTime, tAmount) {
+    document.getElementById('loadingTitle').innerText = 'ระบบกำลังทำงาน...';
     document.getElementById('loadingOverlay').classList.remove('hidden');
     document.getElementById('pdfProgressBar').style.width = '50%';
     document.getElementById('pdfProgressBar').innerText = 'กำลังสร้าง PDF...';
@@ -578,8 +647,8 @@ function openEditBatch(month, week) {
     document.getElementById('importView').classList.remove('hidden');
     document.getElementById('importTitle').innerHTML = `<i class="bi bi-pencil-square"></i> จัดการข้อมูลย้อนหลัง (${month} - ${week})`;
     document.getElementById('setupSection').classList.add('hidden');
-    document.getElementById('processingSection').classList.add('hidden');
     document.getElementById('importSummaryView').classList.remove('hidden');
+    document.getElementById('aiSummaryAlert').classList.add('hidden');
 
     const btnDelWeek = document.getElementById('btnDeleteWholeWeek');
     if (btnDelWeek) btnDelWeek.classList.remove('hidden');
@@ -594,6 +663,7 @@ function openEditBatch(month, week) {
         year: r.year,
         month: r.month,
         week: r.week,
+        url: r.url,
         uploaded: true
     }));
 
@@ -834,7 +904,6 @@ function openImportView() {
     document.getElementById('importView').classList.remove('hidden');
     document.getElementById('importTitle').innerHTML = `<i class="bi bi-cloud-arrow-up"></i> IMPORT SLIPS`;
     document.getElementById('setupSection').classList.remove('hidden');
-    document.getElementById('processingSection').classList.add('hidden');
     document.getElementById('importSummaryView').classList.add('hidden');
 
     const btnDelWeek = document.getElementById('btnDeleteWholeWeek');
@@ -863,7 +932,7 @@ function backToDashboard() {
     loadDashboardData();
 }
 
-function startImport() {
+async function startImport() {
     const sD = document.getElementById('setStartDate').value;
     const eD = document.getElementById('setEndDate').value;
     const pD = document.getElementById('setPaymentDate').value;
@@ -889,61 +958,81 @@ function startImport() {
         transferTimeRaw: document.getElementById('setTransferTime').value
     };
 
-    slipQueue = Array.from(files);
-    currentIndex = 0;
     document.getElementById('setupSection').classList.add('hidden');
-    document.getElementById('processingSection').classList.remove('hidden');
-    showCurrentSlip();
+    await processAllSlipsWithAI(Array.from(files));
 }
 
-function showCurrentSlip() {
-    if (currentIndex >= slipQueue.length) {
-        return showSessionSummary();
+async function processAllSlipsWithAI(files) {
+    sessionRecords = [];
+    const total = files.length;
+
+    document.getElementById('loadingTitle').innerText = 'AI กำลังอ่านสลิปทั้งหมดอัตโนมัติ...';
+    document.getElementById('loadingOverlay').classList.remove('hidden');
+
+    for (let i = 0; i < total; i++) {
+        const pct = Math.round(((i + 1) / total) * 100);
+        document.getElementById('pdfProgressBar').style.width = `${pct}%`;
+        document.getElementById('pdfProgressBar').innerText = `${i + 1} / ${total} (${pct}%)`;
+        document.getElementById('pdfProgressText').innerText = `กำลังอ่านสลิปใบที่ ${i + 1} จาก ${total} ใบ...`;
+
+        let pdfBase64 = "";
+        let aiBase64 = "";
+        try {
+            const resized = await readFileAsResizedBase64(files[i]);
+            pdfBase64 = resized.pdfBase64;
+            aiBase64 = resized.aiBase64;
+        } catch (err) {
+            continue;
+        }
+
+        let plate = "";
+        let amount = "";
+        let aiStatus = "error";
+        let aiNote = "";
+
+        try {
+            const res = await fetchGAS({ action: 'readSlipAI', base64: aiBase64 }, 1);
+            if (res.status === 'success') {
+                amount = res.amount || "";
+                const match = matchPlateFromDB(res.plate);
+                plate = match.plate;
+                aiStatus = match.status;
+
+                if (match.status === 'exact') {
+                    aiNote = "ตรงฐานข้อมูล";
+                } else if (match.status === 'fuzzy') {
+                    aiNote = `สลิปเขียน "${match.raw}" เทียบเป็น "${match.plate}"`;
+                } else if (match.status === 'not_found') {
+                    aiNote = `ไม่พบ "${match.raw}" ในระบบ`;
+                } else {
+                    aiNote = "ไม่พบทะเบียนในสลิป";
+                }
+            } else {
+                aiNote = res.message || "AI อ่านไม่สำเร็จ";
+            }
+        } catch (err) {
+            aiNote = err.message || "เชื่อมต่อ AI ไม่สำเร็จ";
+        }
+
+        sessionRecords.push({
+            id: "MF-" + globalSetup.sessionId + "-" + i,
+            plate: plate,
+            amount: amount,
+            date: globalSetup.paymentDate,
+            year: globalSetup.year,
+            base64: pdfBase64,
+            aiStatus: aiStatus,
+            aiNote: aiNote,
+            uploaded: false
+        });
+
+        if (i < total - 1) {
+            await new Promise(resolve => setTimeout(resolve, 5000));
+        }
     }
 
-    document.getElementById('counterBadge').innerText = `ใบที่ ${currentIndex + 1} / ${slipQueue.length}`;
-    document.getElementById('inputAmount').value = "";
-    document.getElementById('inputPlate').value = "";
-    document.getElementById('inputAmount').focus();
-
-    const reader = new FileReader();
-    reader.onload = e => {
-        const img = new Image();
-        img.onload = () => {
-            const canvas = document.createElement('canvas');
-            const MAX_WIDTH = 400;
-            canvas.width = MAX_WIDTH;
-            canvas.height = img.height * (MAX_WIDTH / img.width);
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            currentBase64 = canvas.toDataURL('image/jpeg', 0.6);
-            document.getElementById('slipImagePreview').src = currentBase64;
-        };
-        img.src = e.target.result;
-    };
-    reader.readAsDataURL(slipQueue[currentIndex]);
-}
-
-function saveData() {
-    const plate = document.getElementById('inputPlate').value;
-    const amt = document.getElementById('inputAmount').value;
-
-    if (!plate || !amt) return Swal.fire('คำเตือน', 'กรุณากรอกข้อมูลให้ครบ', 'warning');
-
-    const currentRowId = "MF-" + globalSetup.sessionId + "-" + currentIndex;
-
-    sessionRecords.push({
-        id: currentRowId,
-        plate: plate,
-        amount: amt,
-        date: globalSetup.paymentDate,
-        year: globalSetup.year,
-        base64: currentBase64,
-        uploaded: false
-    });
-
-    currentIndex++;
-    showCurrentSlip();
+    document.getElementById('loadingOverlay').classList.add('hidden');
+    showSessionSummary();
 }
 
 function showSessionSummary() {
@@ -952,24 +1041,55 @@ function showSessionSummary() {
     const editBatchDateSection = document.getElementById('editBatchDateSection');
     if (editBatchDateSection) editBatchDateSection.classList.add('hidden');
 
-    document.getElementById('processingSection').classList.add('hidden');
     document.getElementById('importSummaryView').classList.remove('hidden');
     renderSummaryTable();
 }
 
 function renderSummaryTable() {
     let totalAmt = 0;
+    let warnCount = 0;
     let rowsHtml = "";
     const tbody = document.getElementById('importSummaryTableBody');
 
     sessionRecords.forEach(r => {
-        totalAmt += parseFloat(r.amount);
+        const amtNum = parseFloat(r.amount) || 0;
+        totalAmt += amtNum;
         let btnDisabled = (r.uploaded && !isEditBatchMode) ? 'disabled' : '';
 
+        let statusBadge = "";
+        let rowClass = "border-bottom border-secondary";
+
+        if (!isEditBatchMode) {
+            if (!r.plate || !r.amount || r.aiStatus === 'missing' || r.aiStatus === 'error') {
+                warnCount++;
+                rowClass = "border-bottom border-danger bg-danger bg-opacity-10";
+                statusBadge = `<div class="small text-danger mt-1"><i class="bi bi-x-circle-fill"></i> ${r.aiNote || 'ข้อมูลไม่ครบ'}</div>`;
+            } else if (r.aiStatus === 'fuzzy' || r.aiStatus === 'not_found') {
+                warnCount++;
+                rowClass = "border-bottom border-warning bg-warning bg-opacity-10";
+                statusBadge = `<div class="small text-warning mt-1"><i class="bi bi-exclamation-triangle-fill"></i> ${r.aiNote}</div>`;
+            } else if (r.aiStatus === 'exact' || r.aiStatus === 'edited') {
+                statusBadge = `<div class="small text-success mt-1"><i class="bi bi-check-circle-fill"></i> ${r.aiStatus === 'edited' ? 'แก้ไขแล้ว' : 'ตรงฐานข้อมูล'}</div>`;
+            }
+        }
+
+        let slipCell = "";
+        if (r.base64) {
+            slipCell = `<img src="${r.base64}" style="height: 48px; width: 48px; object-fit: cover; border-radius: 6px; cursor: pointer;" class="border border-secondary" onclick="previewLargeSlip('${r.base64}')">`;
+        } else if (r.url) {
+            slipCell = `<a href="${r.url}" target="_blank" class="btn btn-sm btn-outline-info rounded-pill px-2 py-0">ดูสลิป</a>`;
+        } else {
+            slipCell = "-";
+        }
+
         rowsHtml += `
-            <tr class="border-bottom border-secondary">
-                <td class="text-light">${r.plate}</td>
-                <td class="text-success fw-bold">${r.amount}</td>
+            <tr class="${rowClass}">
+                <td>${slipCell}</td>
+                <td class="text-light fw-bold">
+                    ${r.plate || '<span class="text-danger">ยังไม่มีทะเบียน</span>'}
+                    ${statusBadge}
+                </td>
+                <td class="text-success fw-bold">${r.amount ? amtNum.toLocaleString() : '<span class="text-danger">-</span>'}</td>
                 <td class="text-light">${r.date}</td>
                 <td class="text-end pe-3">
                     <button class="btn btn-sm btn-outline-warning rounded-circle me-1" onclick="openEditModal('${r.id}')" ${btnDisabled}><i class="bi bi-pencil"></i></button>
@@ -979,6 +1099,19 @@ function renderSummaryTable() {
     });
 
     tbody.innerHTML = rowsHtml;
+
+    const alertBox = document.getElementById('aiSummaryAlert');
+    if (!isEditBatchMode && alertBox) {
+        if (warnCount > 0) {
+            alertBox.className = "alert alert-warning py-2 px-3 small text-center mb-3";
+            alertBox.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> มี <b>${warnCount} รายการ</b> ที่ควรตรวจสอบหรือกรอกทะเบียนเพิ่ม (แถบสีเหลือง/แดง) กดรูปดินสอเพื่อดูสลิปและแก้ไขได้เลย`;
+        } else if (sessionRecords.length > 0) {
+            alertBox.className = "alert alert-success py-2 px-3 small text-center mb-3";
+            alertBox.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i> AI อ่านข้อมูลครบถ้วนและตรงกับฐานข้อมูลทุกรายการแล้ว`;
+        } else {
+            alertBox.classList.add('hidden');
+        }
+    }
 
     document.getElementById('sumCount').innerText = sessionRecords.length;
     document.getElementById('sumAmount').innerText = totalAmt.toLocaleString() + " ฿";
@@ -995,15 +1128,28 @@ function openEditModal(id) {
     document.getElementById('editPlate').value = r.plate;
     document.getElementById('editAmount').value = r.amount;
     document.getElementById('editDate').value = r.date;
+
+    const previewBox = document.getElementById('editSlipPreviewBox');
+    const previewImg = document.getElementById('editSlipPreview');
+    const noteEl = document.getElementById('editAiNote');
+
+    if (r.base64) {
+        previewImg.src = r.base64;
+        noteEl.innerHTML = r.aiNote ? `<span class="text-warning">${r.aiNote}</span>` : "";
+        previewBox.classList.remove('hidden');
+    } else {
+        previewBox.classList.add('hidden');
+    }
+
     modalInstance = new bootstrap.Modal(document.getElementById('editModal'));
     modalInstance.show();
 }
 
 async function saveEdit() {
     const id = document.getElementById('editId').value;
-    const nPlate = document.getElementById('editPlate').value;
-    const nAmt = document.getElementById('editAmount').value;
-    const nDate = document.getElementById('editDate').value;
+    const nPlate = document.getElementById('editPlate').value.trim();
+    const nAmt = document.getElementById('editAmount').value.trim();
+    const nDate = document.getElementById('editDate').value.trim();
     const record = sessionRecords.find(x => x.id === id);
     if (!record) return;
 
@@ -1030,6 +1176,8 @@ async function saveEdit() {
         sessionRecords[idx].plate = nPlate;
         sessionRecords[idx].amount = nAmt;
         sessionRecords[idx].date = nDate;
+        sessionRecords[idx].aiStatus = 'edited';
+        sessionRecords[idx].aiNote = 'แก้ไขแล้ว';
         modalInstance.hide();
         renderSummaryTable();
     }
@@ -1107,12 +1255,17 @@ function finalizeAction() {
     if (isEditBatchMode) {
         backToDashboard();
     } else {
+        const incomplete = sessionRecords.filter(r => !r.plate || !r.amount);
+        if (incomplete.length > 0) {
+            return Swal.fire('ข้อมูลยังไม่ครบ', `ยังมีอีก ${incomplete.length} รายการที่ยังไม่มีทะเบียนรถหรือจำนวนเงิน (แถบสีแดง) กรุณากดแก้ไขให้ครบก่อนอัปโหลดครับ`, 'warning');
+        }
         confirmAndUploadAll();
     }
 }
 
 async function confirmAndUploadAll() {
     document.getElementById('importSummaryView').classList.add('hidden');
+    document.getElementById('loadingTitle').innerText = 'ระบบกำลังทำงาน...';
     document.getElementById('loadingOverlay').classList.remove('hidden');
 
     document.getElementById('pdfProgressText').innerText = 'กำลังอัปโหลดและสร้าง PDF แบบรวดเดียวจบ (ใช้เวลา 1-2 นาที โปรดรอสักครู่)...';
