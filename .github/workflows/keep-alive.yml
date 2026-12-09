@@ -3,7 +3,7 @@ name: Keep Supabase Alive
 on:
   schedule:
     # รันอัตโนมัติทุกวันที่ 1, 6, 11, 16, 21, 26 ของทุกเดือน (ทุกๆ 5-6 วัน)
-    - cron: '0 0 1,6,11,16,21,26 * *'
+    - cron: '15 3 */3 * *'
   workflow_dispatch:
 
 jobs:
